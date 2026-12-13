@@ -108,10 +108,12 @@ changelog entry) makes the base `5.4.10-1`.
 
 ## Updating to a new upstream
 
-`Sync upstream` (`.github/workflows/sync-upstream.yml`) runs weekly: it
-fast-forwards `upstream` to upstream's `rel/rec-5.4.x`, copies the `rec-*`
-tags, and opens the pull request "Merge upstream <describe>" into
-`packaging`. Before merging it:
+`Sync upstream` (`.github/workflows/sync-upstream.yml`, which runs
+`packaging/sync-upstream.py`) runs weekly: it fast-forwards `upstream` to
+upstream's `rel/rec-5.4.x`, copies the `rec-5.4.*` tags, opens the pull
+request "Merge upstream <describe>" from `sync/upstream` into `packaging`,
+and starts its build. Before merging it, on that branch (later syncs add to
+it and keep what you push):
 
 1. replace the committed man pages with the new release tarball's
    (`https://downloads.powerdns.com/releases/pdns-recursor-<version>.tar.xz`,
@@ -121,15 +123,25 @@ tags, and opens the pull request "Merge upstream <describe>" into
    applied here with its changelog entries.
 
 Merge with a merge commit, never a rebase. A new minor series
-(`rel/rec-5.5.x`) is a change to `UPSTREAM_BRANCH` in the workflow: the
+(`rel/rec-5.5.x`) is a change to the branch and the tags in the workflow: the
 `upstream` branch cannot fast-forward from one release branch to another,
-so it is a decision for a person. By hand:
+so it is a decision for a person.
+
+**When a sync fails** it opens a draft pull request, "Sync upstream is
+failing" (issues are disabled here), comments on it each week, and closes it
+when a run succeeds. If it can't open one it comments on `packaging`'s newest
+commit. Two things it can't fix itself:
+
+- opening pull requests needs the repository's Actions setting "Allow GitHub
+  Actions to create and approve pull requests";
+- the workflow token may not push a commit that changes
+  `.github/workflows/`. That is why only this series' tags are copied. If a
+  5.4 release ever changes one, push it by hand, then run the sync again:
 
 ```sh
-git fetch https://github.com/PowerDNS/pdns.git rel/rec-5.4.x 'refs/tags/rec-*:refs/tags/rec-*'
-git push origin FETCH_HEAD:refs/heads/upstream 'refs/tags/rec-*:refs/tags/rec-*'
-git checkout -b sync/upstream origin/packaging
-git merge --no-ff origin/upstream
+git fetch git@github.com:PowerDNS/pdns.git rel/rec-5.4.x 'refs/tags/rec-5.4.*:refs/tags/rec-5.4.*'
+git push origin FETCH_HEAD:refs/heads/upstream 'refs/tags/rec-5.4.*:refs/tags/rec-5.4.*'
+gh workflow run sync-upstream.yml -R mithro/pdns
 ```
 
 Upstream's own workflows (`build-and-test-all.yml` and the rest) are
