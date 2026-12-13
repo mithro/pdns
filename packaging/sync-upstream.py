@@ -58,6 +58,14 @@ def open_pr(branch: str) -> int | None:
     return found[0]["number"] if found else None
 
 
+def built(workflow: str, commit: str) -> bool:
+    """Whether a build of this commit has started. One that GitHub holds until
+    a person approves it, or that was cancelled, doesn't count."""
+    runs = json.loads(out("gh", "run", "list", "--repo", REPO, "--workflow", workflow,
+                          "--commit", commit, "--json", "conclusion"))
+    return any(r["conclusion"] not in ("action_required", "cancelled") for r in runs)
+
+
 def fast_forward(a: argparse.Namespace) -> str:
     """Fast-forward our copy of upstream and copy the series' tags."""
     # Only this series' tags. Another series' change workflow files that are
@@ -106,8 +114,8 @@ def sync(a: argparse.Namespace) -> None:
             run("git", "checkout", "-B", a.branch, new)
             merged = False
     before = run("git", "rev-parse", "--verify", "--quiet", f"origin/{a.branch}", check=False).stdout
-    moved = before.strip() != out("git", "rev-parse", "HEAD")
-    if moved:
+    head = out("git", "rev-parse", "HEAD")
+    if before.strip() != head:
         run("git", "push", *([] if pr else ["--force"]), "origin", f"HEAD:refs/heads/{a.branch}")
 
     title = f"Merge upstream {version}"
@@ -122,9 +130,10 @@ def sync(a: argparse.Namespace) -> None:
         run("gh", "pr", "create", "--repo", REPO, "--base", a.into, "--head", a.branch,
             "--title", title, "--body", body, "--assignee", OWNER)
     # GitHub holds the build of what the workflow token opens until a person
-    # approves it, and starts none for what it pushes. So start one here. It
-    # publishes nothing: only the default branch does.
-    if merged and (moved or not pr):
+    # approves it, and starts none for what it pushes. So start one here, also
+    # when an earlier run couldn't. It publishes nothing: only the default
+    # branch does.
+    if merged and not built(a.build, head):
         run("gh", "workflow", "run", a.build, "--repo", REPO, "--ref", a.branch)
 
 
