@@ -16,7 +16,7 @@ upgrade.
 
 ## What is built
 
-Upstream's recursor **5.4.6** (tag `rec-5.4.6`), the release Debian has in
+Upstream's recursor **5.4.9** (tag `rec-5.4.9`), the release Debian has in
 forky and sid, plus three changes so that **every ServFail the recursor
 sends carries an Extended DNS Error** (RFC 8914):
 
@@ -39,8 +39,9 @@ forwarder timed out.
 
 Debian's packaging, from
 [salsa.debian.org/dns-team/pdns-recursor](https://salsa.debian.org/dns-team/pdns-recursor)
-at `f872cd2` (tag `debian/5.4.6-1`), imported unchanged with its changelog
-history, then adapted in separate commits. Debian builds the recursor's
+at `2883ffe` (tag `debian/5.4.9-2`): imported unchanged at `debian/5.4.6-1`
+with its changelog history, adapted in separate commits, and brought up to
+each newer tag since. Debian builds the recursor's
 release tarball; this builds upstream's git tree, where the recursor is the
 directory `pdns/recursordist` and the files upstream generates for the
 tarball are missing:
@@ -55,8 +56,10 @@ tarball are missing:
   tarball's, committed under `pdns/recursordist/`: meson would otherwise
   generate them with pip, from the network;
 - no LTO across Rust and C++ (`RUSTFLAGS=-Clinker-plugin-lto` is dropped):
-  it only links when rustc, clang and lld share an LLVM version, and in
-  forky and sid they do not, so Debian's own 5.4.6-1 fails to build there;
+  it only links while rustc, clang and lld share an LLVM version. Debian
+  keeps them together by naming clang's and lld's version (22 now), which
+  breaks at each rustc that moves to a newer LLVM, and would hold up a
+  security update here;
 - Debian's `testrunner-log-verbosity` patch is dropped: it changes the
   autotools build, which is not used;
 - our `Maintainer:` and `Vcs-*`; Debian's maintainer is kept as
@@ -84,24 +87,24 @@ apt-repo-action's shared `scripts/deb-version.py` makes it
 `.github/workflows/deb.yml` asks for the Set A form and limits upstream's
 tags to the recursor's (`rec-*`).
 
-    5.4.6-1+welland<M>[~deb<R>][~pr<P>]
+    5.4.9-2+welland<M>[~deb<R>][~pr<P>]
 
 While `packaging` is built on the release `debian/changelog` is Debian's
-for, the base is Debian's version (`5.4.6-1`), so ours sorts above Debian's
+for, the base is Debian's version (`5.4.9-2`), so ours sorts above Debian's
 build of that release. `M` is the number of commits on `packaging` that
 aren't on `upstream`; `~deb<R>` is the suite's Debian release (sid has
 none) and `~pr<P>` a pull request's preview.
 
-Once a newer upstream release is merged the base is `<release>-0`
-(`5.4.7-0+welland<M>`), which sorts below Debian's own `5.4.7-1`. A host
-that must keep this build then needs Debian's pinned away:
+If a newer upstream release is merged without Debian's packaging of it, the
+base is `<release>-0` (`5.4.10-0+welland<M>`), which sorts below Debian's own
+`5.4.10-1`. A host that must keep this build then needs Debian's pinned away:
 
     Package: pdns-recursor
     Pin: release o=Debian
     Pin-Priority: -1
 
 Bringing `debian/` up to Debian's packaging of the new release (and its
-changelog entry) makes the base `5.4.7-1` again.
+changelog entry) makes the base `5.4.10-1`.
 
 ## Updating to a new upstream
 
@@ -113,8 +116,9 @@ tags, and opens the pull request "Merge upstream <describe>" into
 1. replace the committed man pages with the new release tarball's
    (`https://downloads.powerdns.com/releases/pdns-recursor-<version>.tar.xz`,
    `pdns_recursor.1` and `rec_control.1` at its root), with `git add -f`;
-2. check Debian's packaging repository for a `debian/<version>-1` tag, and
-   merge what changed in its `debian/`.
+2. take what Debian changed in its packaging since the tag above:
+   `git diff debian/<old> debian/<new> -- debian` in Debian's repository,
+   applied here with its changelog entries.
 
 Merge with a merge commit, never a rebase. A new minor series
 (`rel/rec-5.5.x`) is a change to `UPSTREAM_BRANCH` in the workflow: the
