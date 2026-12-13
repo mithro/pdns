@@ -148,14 +148,15 @@ def sync(a: argparse.Namespace) -> None:
         run("git", "push", *lease, "origin", f"HEAD:refs/heads/{a.branch}")
 
     title = f"Merge upstream {version}"
-    conflict = conflicts(base, head)
-    body = ((f"**This conflicts with `{a.into}`, and has no build until that is resolved:** "
-             f"merge `{a.into}` into `{a.branch}` by hand and push it. Until then every "
-             "Sync upstream run fails.\n\n" if conflict else "") +
-            f"Fast-forwarded `{a.copy}` to PowerDNS/pdns@{new}.\n\n"
+    # Written once, then left alone for a person to edit: so nothing here may
+    # depend on whether it conflicts today.
+    body = (f"Fast-forwarded `{a.copy}` to PowerDNS/pdns@{new}.\n\n"
             "Before merging, replace the committed man pages with the new release tarball's, "
             "and take what Debian changed in its packaging (packaging/README.md, \"Updating to "
             "a new upstream\"). Commits pushed to this branch are kept by later syncs.\n\n"
+            f"Whenever this conflicts with `{a.into}` (GitHub shows it below), Sync upstream "
+            f"starts no build and fails: merge `{a.into}` into `{a.branch}` by hand and push "
+            "it.\n\n"
             "Merge this with a merge commit (docs/packaging.md, \"Versions\").")
     if pr:
         run("gh", "pr", "edit", str(pr), "--repo", REPO, "--title", title)
@@ -163,7 +164,7 @@ def sync(a: argparse.Namespace) -> None:
         run("gh", "pr", "create", "--repo", REPO, "--base", a.into, "--head", a.branch,
             "--title", title, "--body", body, "--assignee", OWNER)
     # Fail for as long as it conflicts, so that the report stays open.
-    if conflict:
+    if conflicts(base, head):
         sys.exit(f"::error::{a.branch} ({version}) conflicts with {a.into}: "
                  f"merge {a.into} into {a.branch} by hand and push it")
     # GitHub holds the build of what the workflow token opens until a person
