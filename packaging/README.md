@@ -113,7 +113,8 @@ changelog entry) makes the base `5.4.10-1`.
 upstream's `rel/rec-5.4.x`, copies the `rec-5.4.*` tags, opens the pull
 request "Merge upstream <describe>" from `sync/upstream` into `packaging`,
 and starts its build. Before merging it, on that branch (later syncs add to
-it and keep what you push):
+it and keep what you push, also after the pull request is closed; to drop
+that, delete the branch):
 
 1. replace the committed man pages with the new release tarball's
    (`https://downloads.powerdns.com/releases/pdns-recursor-<version>.tar.xz`,
@@ -122,10 +123,20 @@ it and keep what you push):
    `git diff debian/<old> debian/<new> -- debian` in Debian's repository,
    applied here with its changelog entries.
 
-Merge with a merge commit, never a rebase. A new minor series
-(`rel/rec-5.5.x`) is a change to the branch and the tags in the workflow: the
+**Merge every pull request into `packaging` with a merge commit, never a
+squash or a rebase.** The version is made from the history. Squashing a merge
+of upstream loses the link to `upstream`, and gives a version below the
+installed one, which no host then installs: 5.4.9 would have become
+`5.4.6-0+welland14`, below `5.4.6-1+welland13`. Squashing any other pull
+request gives a version below its own previews.
+
+A new minor series (`rel/rec-5.5.x`) is a change to the branch and the tags in the workflow: the
 `upstream` branch cannot fast-forward from one release branch to another,
 so it is a decision for a person.
+
+**When upstream conflicts with `packaging`**, `sync/upstream` is upstream's
+commit itself: merge `packaging` into it, resolve, and push. The sync fails
+until that is done.
 
 **When a sync fails** it opens a draft pull request, "Sync upstream is
 failing" (issues are disabled here), comments on it each week, and closes it

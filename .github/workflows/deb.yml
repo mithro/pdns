@@ -54,6 +54,8 @@ jobs:
           SUITES: ${{ needs.build-deb.outputs.suites }}
         run: |
           set -eu
+          # No suites would be no tests, and a pass.
+          [ -n "$(echo $SUITES)" ] || { echo "::error::build-deb named no suites to test"; exit 1; }
           for suite in $SUITES; do
             echo "::group::$suite arm64"
             docker run --rm -e DEBIAN_FRONTEND=noninteractive \
