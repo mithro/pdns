@@ -26,6 +26,7 @@ import sys
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 OWNER = REPO.split("/")[0]
+BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
 
 def run(*cmd: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -66,6 +67,14 @@ def open_pr(branch: str) -> int | None:
     return found[0]["number"] if found else None
 
 
+def persons_commits(branch: str, *known: str) -> bool:
+    """Whether the branch holds commits, not in known, that the sync didn't make."""
+    if not ok("git", "rev-parse", "--verify", "--quiet", branch):
+        return False
+    committers = out("git", "log", "--format=%ce", branch, "--not", *known).splitlines()
+    return any(c != BOT_EMAIL for c in committers)
+
+
 def built(workflow: str, commit: str) -> bool:
     """Whether a build of this commit has started. One that GitHub holds until
     a person approves it, or that was cancelled, doesn't count."""
@@ -103,18 +112,20 @@ def sync(a: argparse.Namespace) -> None:
         return
 
     run("git", "config", "user.name", "github-actions[bot]")
-    run("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+    run("git", "config", "user.email", BOT_EMAIL)
     version = out("git", "describe", "--tags", "--match", a.tags, new)
     pr = open_pr(a.branch)
-    # An open pull request's branch may hold a person's commits (the man
-    # pages, Debian's packaging): add to it, never rewrite it. Without a pull
-    # request the branch is a leftover, and is made again.
-    run("git", "checkout", "-B", a.branch, f"origin/{a.branch}" if pr else base)
+    # The branch may hold a person's commits (the man pages, Debian's
+    # packaging), even after its pull request was closed: add to it, never
+    # rewrite it. With neither those nor a pull request it is a leftover, and
+    # is made again.
+    keep = bool(pr) or persons_commits(f"origin/{a.branch}", base, new)
+    run("git", "checkout", "-B", a.branch, f"origin/{a.branch}" if keep else base)
     if not contains("HEAD", new):
         if not ok("git", "merge", "--no-ff", "--no-edit", "-m", f"Merge upstream {version}", new):
             run("git", "merge", "--abort")
-            if pr:
-                sys.exit(f"::error::upstream {version} conflicts with pull request #{pr}: "
+            if keep:
+                sys.exit(f"::error::upstream {version} conflicts with what is on {a.branch}: "
                          f"merge {new} into {a.branch} by hand")
             print(f"::warning::upstream {version} conflicts with {a.into}; opening the pull "
                   "request from upstream itself, for a person to resolve")
@@ -122,7 +133,9 @@ def sync(a: argparse.Namespace) -> None:
     before = run("git", "rev-parse", "--verify", "--quiet", f"origin/{a.branch}", check=False).stdout
     head = out("git", "rev-parse", "HEAD")
     if before.strip() != head:
-        run("git", "push", *([] if pr else ["--force"]), "origin", f"HEAD:refs/heads/{a.branch}")
+        # The lease: not over a commit pushed since this run's checkout.
+        lease = [] if keep else [f"--force-with-lease=refs/heads/{a.branch}:{before.strip()}"]
+        run("git", "push", *lease, "origin", f"HEAD:refs/heads/{a.branch}")
 
     title = f"Merge upstream {version}"
     conflict = conflicts(base, head)
