@@ -51,6 +51,14 @@ def contains(branch: str, commit: str) -> bool:
     return ok("git", "merge-base", "--is-ancestor", commit, branch)
 
 
+def conflicts(base: str, commit: str) -> bool:
+    """Whether merging commit into base needs a person."""
+    result = run("git", "merge-tree", "--write-tree", "--name-only", base, commit, check=False)
+    if result.returncode > 1:
+        sys.exit(f"::error::git merge-tree failed (exit {result.returncode}); see the log above")
+    return result.returncode == 1
+
+
 def open_pr(branch: str) -> int | None:
     """The number of the open pull request from this branch, if there is one."""
     found = json.loads(out("gh", "pr", "list", "--repo", REPO, "--head", branch,
@@ -102,7 +110,6 @@ def sync(a: argparse.Namespace) -> None:
     # pages, Debian's packaging): add to it, never rewrite it. Without a pull
     # request the branch is a leftover, and is made again.
     run("git", "checkout", "-B", a.branch, f"origin/{a.branch}" if pr else base)
-    merged = True
     if not contains("HEAD", new):
         if not ok("git", "merge", "--no-ff", "--no-edit", "-m", f"Merge upstream {version}", new):
             run("git", "merge", "--abort")
@@ -112,14 +119,17 @@ def sync(a: argparse.Namespace) -> None:
             print(f"::warning::upstream {version} conflicts with {a.into}; opening the pull "
                   "request from upstream itself, for a person to resolve")
             run("git", "checkout", "-B", a.branch, new)
-            merged = False
     before = run("git", "rev-parse", "--verify", "--quiet", f"origin/{a.branch}", check=False).stdout
     head = out("git", "rev-parse", "HEAD")
     if before.strip() != head:
         run("git", "push", *([] if pr else ["--force"]), "origin", f"HEAD:refs/heads/{a.branch}")
 
     title = f"Merge upstream {version}"
-    body = (f"Fast-forwarded `{a.copy}` to PowerDNS/pdns@{new}.\n\n"
+    conflict = conflicts(base, head)
+    body = ((f"**This conflicts with `{a.into}`, and has no build until that is resolved:** "
+             f"merge `{a.into}` into `{a.branch}` by hand and push it. Until then every "
+             "Sync upstream run fails.\n\n" if conflict else "") +
+            f"Fast-forwarded `{a.copy}` to PowerDNS/pdns@{new}.\n\n"
             "Before merging, replace the committed man pages with the new release tarball's, "
             "and take what Debian changed in its packaging (packaging/README.md, \"Updating to "
             "a new upstream\"). Commits pushed to this branch are kept by later syncs.\n\n"
@@ -129,11 +139,15 @@ def sync(a: argparse.Namespace) -> None:
     else:
         run("gh", "pr", "create", "--repo", REPO, "--base", a.into, "--head", a.branch,
             "--title", title, "--body", body, "--assignee", OWNER)
+    # Fail for as long as it conflicts, so that the report stays open.
+    if conflict:
+        sys.exit(f"::error::{a.branch} ({version}) conflicts with {a.into}: "
+                 f"merge {a.into} into {a.branch} by hand and push it")
     # GitHub holds the build of what the workflow token opens until a person
     # approves it, and starts none for what it pushes. So start one here, also
     # when an earlier run couldn't. It publishes nothing: only the default
     # branch does.
-    if merged and not built(a.build, head):
+    if not built(a.build, head):
         run("gh", "workflow", "run", a.build, "--repo", REPO, "--ref", a.branch)
 
 
