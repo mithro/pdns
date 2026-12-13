@@ -121,9 +121,9 @@ def sync(a: argparse.Namespace) -> None:
     else:
         run("gh", "pr", "create", "--repo", REPO, "--base", a.into, "--head", a.branch,
             "--title", title, "--body", body, "--assignee", OWNER)
-    # What the workflow token pushes or opens starts no workflow, so the
-    # packages are built (and not published: that is for the default branch
-    # only) by starting the build here.
+    # GitHub holds the build of what the workflow token opens until a person
+    # approves it, and starts none for what it pushes. So start one here. It
+    # publishes nothing: only the default branch does.
     if merged and (moved or not pr):
         run("gh", "workflow", "run", a.build, "--repo", REPO, "--ref", a.branch)
 
