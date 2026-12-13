@@ -77,11 +77,20 @@ def persons_commits(branch: str, *known: str) -> bool:
 
 
 def built(workflow: str, commit: str) -> bool:
-    """Whether a build of this commit has started. One that GitHub holds until
-    a person approves it, or that was cancelled, doesn't count."""
-    runs = json.loads(out("gh", "run", "list", "--repo", REPO, "--workflow", workflow,
-                          "--commit", commit, "--json", "conclusion"))
-    return any(r["conclusion"] not in ("action_required", "cancelled") for r in runs)
+    """Whether a build of this commit has started here. One that was cancelled,
+    that a fork's pull request started, or that GitHub holds until a person
+    approves it doesn't count. A held one ends as a failure without any jobs
+    when its pull request is closed."""
+    runs = json.loads(out("gh", "api", f"repos/{REPO}/actions/workflows/{workflow}/runs"
+                                       f"?head_sha={commit}&per_page=100"))["workflow_runs"]
+    for r in runs:
+        if ((r["head_repository"] or {}).get("full_name") != REPO
+                or r["conclusion"] in ("action_required", "cancelled")):
+            continue
+        if not r["conclusion"] or json.loads(
+                out("gh", "api", f"repos/{REPO}/actions/runs/{r['id']}/jobs"))["total_count"]:
+            return True
+    return False
 
 
 def fast_forward(a: argparse.Namespace) -> str:
