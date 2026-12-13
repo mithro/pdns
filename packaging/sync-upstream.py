@@ -62,9 +62,10 @@ def conflicts(base: str, commit: str) -> bool:
 
 def open_pr(branch: str) -> int | None:
     """The number of the open pull request from this branch, if there is one."""
-    found = json.loads(out("gh", "pr", "list", "--repo", REPO, "--head", branch,
-                           "--state", "open", "--json", "number"))
-    return found[0]["number"] if found else None
+    # --head matches the name only, so also a stranger's fork that uses it.
+    found = json.loads(out("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open",
+                           "--limit", "1000", "--json", "number,isCrossRepository"))
+    return next((pr["number"] for pr in found if not pr["isCrossRepository"]), None)
 
 
 def persons_commits(branch: str, *known: str) -> bool:
