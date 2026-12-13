@@ -5,15 +5,16 @@
 # Disable LTO from dpkg-buildflags, as we need to set special options for Rust.
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
 # Use clang, lld so LTO is compatible across Rust and C++.
-export CC=clang
-export CXX=clang++
+export CC=clang-22
+export CXX=clang++-22
 # lld defaults to xxhash for build-ids, breaks dbgsym lookup
-export DEB_LDFLAGS_MAINT_APPEND = -fuse-ld=lld -Wl,--build-id=sha1
-# No -Clinker-plugin-lto in RUSTFLAGS: it makes the Rust library LLVM
-# bitcode, which lld can only read when clang and rustc are built on the
-# same LLVM. In forky and sid they are not (rustc 1.96 is LLVM 22, clang and
-# lld are 21), and the link fails: "librecrust.a(...): Invalid record". So
-# the Rust library is ordinary object code, and LTO covers the C++ only.
+export DEB_LDFLAGS_MAINT_APPEND = -fuse-ld=lld-22 -Wl,--build-id=sha1
+# No -Clinker-plugin-lto in RUSTFLAGS, unlike Debian: it makes the Rust
+# library LLVM bitcode, which lld can only read while its LLVM is rustc's.
+# clang-22 and lld-22 match today's rustc, but every rustc that moves to a
+# newer LLVM breaks the link ("librecrust.a(...): Invalid record") until the
+# versions here are changed too. So the Rust library is ordinary object code,
+# and LTO covers the C++ only.
 
 include /usr/share/dpkg/default.mk
 include /usr/share/rustc/architecture.mk

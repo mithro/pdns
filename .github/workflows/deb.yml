@@ -36,6 +36,35 @@ jobs:
       # only the recursor's are this package's releases.
       version-args: --owner-tag welland --upstream-branch upstream --upstream-tag-match rec-[0-9]*
 
+  # build-deb's install test runs on one architecture per suite, amd64 here.
+  # The hosts that install this unattended are arm64, so nothing is published
+  # until those packages have passed it too.
+  test:
+    name: install-test (arm64)
+    needs: build-deb
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: debs-*-arm64
+          path: debs
+      - name: Install test
+        env:
+          SUITES: ${{ needs.build-deb.outputs.suites }}
+        run: |
+          set -eu
+          for suite in $SUITES; do
+            echo "::group::$suite arm64"
+            docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+              -v "$PWD/debs/debs-$suite-arm64:/debs:ro" -v "$PWD:/src:ro" -w /src \
+              "debian:$suite" sh -ec '
+                apt-get update
+                apt-get install -y /debs/*.deb
+                sh packaging/install-test.sh'
+            echo "::endgroup::"
+          done
+
   publish-apt:
     # Scoped to this job alone. A job calling a reusable workflow sets the
     # maximum permissions available to it, so the elevated Pages scopes stay
@@ -47,7 +76,7 @@ jobs:
     # Build and install-test pull requests, but never publish from one (or
     # from any branch but packaging).
     if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
-    needs: build-deb
+    needs: [build-deb, test]
     uses: mithro/apt-repo-action/.github/workflows/publish-apt.yml@main
     with:
       suites: ${{ needs.build-deb.outputs.suites }}
